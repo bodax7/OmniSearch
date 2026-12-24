@@ -44,10 +44,14 @@ export const APP_UA = 'OmniSearch/0.2 (Android; personal search app; +https://gi
 export interface HttpOpts { method?: 'GET' | 'POST'; headers?: Record<string, string>; form?: Record<string, string>; timeout?: number; signal?: AbortSignal; ua?: 'browser' | 'app' }
 
 /** Last answer per source, kept so the source test can show what the site actually sent. */
-export const lastAnswer = new Map<string, { status: number; url: string; sample: string }>()
+export const lastAnswer = new Map<string, { status: number; url: string; sample: string; raw: string }>()
 export function remember(id: string, r: HttpRes) {
+  // Start the raw sample where results usually begin, so the page structure can be checked.
+  const marks = ['b_algo', '/url?q=', 'result__a', 'result-link'].map((m) => r.text.indexOf(m)).filter((i) => i > -1)
+  const at = marks.length ? Math.max(0, Math.min(...marks) - 400) : Math.max(0, r.text.search(/<body/i))
+  const raw = r.text.slice(at, at + 200000).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, '').replace(/\s+/g, ' ')
   const sample = r.text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
-  lastAnswer.set(id, { status: r.status, url: r.url, sample })
+  lastAnswer.set(id, { status: r.status, url: r.url, sample, raw: raw.slice(0, 2500) })
 }
 
 /** One request at a time per site, with a gap, so engines don't take us for a robot. */

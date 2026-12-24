@@ -47,16 +47,40 @@ export async function ddgSearch(q: string, ctx: Ctx): Promise<Result[]> {
     headers: { Referer: 'https://html.duckduckgo.com/', 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-User': '?1', Cookie: `kl=${kl}${df ? '; df=' + df : ''}` },
   }))
   remember('duckduckgo', r)
-  if (r.status === 303 || r.status === 202) throw new ProviderError('rate_limited', 'DuckDuckGo: slow down')
+  if (r.status === 202 || r.status === 303 || /bots use DuckDuckGo too|challenge-form/i.test(r.text)) return ddgLite(form, ctx)
   checkStatus(r, 'DuckDuckGo')
   const out = parseDuckDuckGo(r.text)
   if (!out.length && !/class="no-results"|No results\./i.test(r.text)) throw new ProviderError('error', 'DuckDuckGo: unexpected page')
   return out
 }
 
+export function parseDdgLite(text: string): Result[] {
+  if (/bots use DuckDuckGo too|challenge-form/i.test(text)) throw new ProviderError('blocked', 'DuckDuckGo asked for a human check')
+  const doc = html(text)
+  const out: Result[] = []
+  const links = Array.from(doc.querySelectorAll('a.result-link'))
+  const snippets = Array.from(doc.querySelectorAll('td.result-snippet'))
+  links.forEach((a, i) => {
+    let url = a.getAttribute('href') || ''
+    if (url.includes('duckduckgo.com/l/?')) { const u = new URL(url, 'https://duckduckgo.com').searchParams.get('uddg'); if (u) url = u }
+    if (url.startsWith('//')) url = 'https:' + url
+    if (/^https?:\/\//.test(url) && !/duckduckgo\.com\/y\.js/.test(url)) out.push({ url, title: txt(a), snippet: txt(snippets[i]), provider: 'duckduckgo' })
+  })
+  return out
+}
+async function ddgLite(form: Record<string, string>, ctx: Ctx): Promise<Result[]> {
+  const r = await lane('duckduckgo', 1500, () => http('https://lite.duckduckgo.com/lite/', {
+    method: 'POST', form: { q: form.q, kl: form.kl, ...(form.df ? { df: form.df } : {}) }, signal: ctx.signal,
+    headers: { Referer: 'https://lite.duckduckgo.com/', 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-User': '?1' },
+  }))
+  remember('duckduckgo', r)
+  if (r.status === 202 || r.status === 303) throw new ProviderError('blocked', 'DuckDuckGo asked for a human check')
+  checkStatus(r, 'DuckDuckGo')
+  return parseDdgLite(r.text)
+}
+
 export function parseBing(text: string): Result[] {
   const doc = html(text)
-  if (doc.querySelector('#b_captcha, .captcha') || /\/challenge\/verify|cf-turnstile/i.test(text)) throw new ProviderError('blocked', 'Bing asked for a check')
   const out: Result[] = []
   doc.querySelectorAll('#b_results > li.b_algo').forEach((li) => {
     const a = li.querySelector('h2 a') as HTMLAnchorElement | null
@@ -71,6 +95,8 @@ export function parseBing(text: string): Result[] {
     const snippet = Array.from(li.querySelectorAll('p')).map(txt).join(' ').trim()
     out.push({ url: href, title, snippet, provider: 'bing' })
   })
+  // Only when there are no results at all is a check page a refusal (normal pages also carry check scripts).
+  if (!out.length && (doc.querySelector('#b_captcha') || /\/challenge\/verify|cf-turnstile/i.test(text))) throw new ProviderError('blocked', 'Bing asked for a check')
   return out
 }
 function b64url(s: string) {
@@ -175,9 +201,15 @@ export function siteProvider(id: string, name: string, sites: string[], group: P
     id, name, group, reach: 'native', caps: { country: true, language: true, date: true }, via: 'Bing / DuckDuckGo',
     async search(ctx) {
       const q = engineQuery(ctx.params, { sites })
+      const mine = (rs: Result[]) => rs.filter((x) => onSites(x.url, sites)).map((x) => ({ ...x, provider: id }))
       let first: unknown = null
-      try { const r = await bingSearch(q, ctx); if (r.length) return r.map((x) => ({ ...x, provider: id })) } catch (e) { first = e }
-      try { return (await ddgSearch(q, ctx)).map((x) => ({ ...x, provider: id })) } catch (e) { throw first instanceof ProviderError ? first : e }
+      try { const r = mine(await bingSearch(q, ctx)); if (r.length) return r } catch (e) { first = e }
+      try { return mine(await ddgSearch(q, ctx)) } catch (e) { throw first instanceof ProviderError ? first : e }
     },
   }
+}
+
+/** True when the address belongs to one of the sites (engines sometimes ignore site:). */
+export function onSites(url: string, sites: string[]) {
+  try { const h = new URL(url).hostname.toLowerCase(); return sites.some((s) => h === s || h.endsWith('.' + s)) } catch { return false }
 }

@@ -124,3 +124,24 @@ describe('one request at a time per site', () => {
     expect(Date.now() - t0).toBeGreaterThanOrEqual(45)
   })
 })
+
+describe('fixes from the phone test', () => {
+  it('a normal Bing page that carries check scripts is not called a refusal', async () => {
+    const { parseBing } = await import('../providers/web')
+    const r = parseBing('<script src="/challenge/verify.js"></script><ol id="b_results"><li class="b_algo"><h2><a href="https://t.me/x">T</a></h2><p>s</p></li></ol>')
+    expect(r.length).toBe(1)
+    expect(() => parseBing('<div id="b_captcha"></div>')).toThrow()
+  })
+  it('DuckDuckGo lite page', async () => {
+    const { parseDdgLite } = await import('../providers/web')
+    const r = parseDdgLite('<table><tr><td><a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com">A</a></td></tr><tr><td class="result-snippet">sa</td></tr></table>')
+    expect(r).toEqual([{ url: 'https://a.com', title: 'A', snippet: 'sa', provider: 'duckduckgo' }])
+    expect(() => parseDdgLite('Unfortunately, bots use DuckDuckGo too')).toThrow()
+  })
+  it('social results are kept only when they are really on that site', async () => {
+    const { onSites } = await import('../providers/web')
+    expect(onSites('https://www.linkedin.com/in/x', ['linkedin.com'])).toBe(true)
+    expect(onSites('https://youtube.com/channel/x', ['linkedin.com'])).toBe(false)
+    expect(onSites('https://evil-linkedin.com', ['linkedin.com'])).toBe(false)
+  })
+})

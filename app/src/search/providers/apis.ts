@@ -1,6 +1,6 @@
 // Sources with official, free, public interfaces (no key). Most of them also work inside a normal browser.
 import { APP_UA, ProviderError, checkStatus, dateDays, engineQuery, firstLang, http, json, plainQuery, remember, sinceISO, stripTags, type Provider, type Result } from '../core'
-import { bingSearch, ddgSearch } from './web'
+import { bingSearch, ddgSearch, onSites } from './web'
 
 const hasArabic = (s: string) => /[\u0600-\u06FF]/.test(s)
 
@@ -73,8 +73,9 @@ export const reddit: Provider = {
       // Reddit refuses apps without an account: fall back to its public posts that the web engines can see.
       const q = engineQuery(params, { sites: ['reddit.com'] })
       const ctx = { params, page: 1, signal }
-      try { const x = await bingSearch(q, ctx); if (x.length) return x.map((i) => ({ ...i, provider: 'reddit' })) } catch { /* try the next engine */ }
-      return (await ddgSearch(q, ctx)).map((i) => ({ ...i, provider: 'reddit' }))
+      const mine = (rs: Result[]) => rs.filter((i) => onSites(i.url, ['reddit.com'])).map((i) => ({ ...i, provider: 'reddit' }))
+      try { const x = mine(await bingSearch(q, ctx)); if (x.length) return x } catch { /* try the next engine */ }
+      return mine(await ddgSearch(q, ctx))
     }
     const d = json<{ data?: { children: { data: { permalink: string; title: string; selftext?: string; subreddit_name_prefixed: string; created_utc: number; thumbnail?: string } }[] } }>(r, 'Reddit')
     return (d.data?.children || []).map(({ data: x }) => ({
