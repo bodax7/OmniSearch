@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../context'
 import { Layout } from '../components/ui'
-import { isNative, ProviderError, type Group } from '../search/core'
+import { isNative, lastAnswer, ProviderError, type Group } from '../search/core'
 import { PROVIDERS, disabledSources, setDisabledSources } from '../search/engine'
 import { emptyParams } from '../lib/types'
 import type { Key } from '../i18n'
@@ -11,7 +11,7 @@ const TKEY = 'omni.sourcetest.v1'
 const loadTests = (): Record<string, Test> => { try { return JSON.parse(localStorage.getItem(TKEY) || '{}') } catch { return {} } }
 
 export function Sources() {
-  const { t, prefs } = useApp()
+  const { t, prefs, toast } = useApp()
   const [off, setOff] = useState<Set<string>>(new Set(disabledSources()))
   const [tests, setTests] = useState<Record<string, Test>>(loadTests)
   const [busy, setBusy] = useState(false)
@@ -41,13 +41,22 @@ export function Sources() {
     setBusy(false)
   }
 
+  // A report to paste back to the developer: state of every source and what the failing sites actually sent.
+  const copyReport = () => {
+    const rows = PROVIDERS.map((p) => { const ts = tests[p.id]; const a = lastAnswer.get(p.id)
+      return { id: p.id, state: ts?.state, count: ts?.count, ms: ts?.ms, message: ts?.message, ...(ts && ts.state !== 'ok' && a ? { http: a.status, url: a.url.slice(0, 120), sample: a.sample } : {}) } })
+    navigator.clipboard?.writeText(JSON.stringify({ app: '0.2', at: new Date().toISOString(), rows }, null, 1)).then(() => toast(t('copied'))).catch(() => toast(t('error'), true))
+  }
   const groups: Group[] = ['web', 'social', 'video', 'knowledge', 'science', 'code', 'archive']
   return (
     <Layout title={t('sources_title')}>
       <h1 className="text-2xl font-bold mb-1">{t('sources_title')}</h1>
       <p className="text-muted mb-4">{t('sources_hint')}</p>
       {!isNative() && <p className="text-xs text-muted mb-3">{t('browser_note')}</p>}
-      <button className="btn mb-5" id="test-sources" disabled={busy} onClick={testAll}>{busy ? t('testing') : t('test_sources')}</button>
+      <div className="flex flex-wrap gap-2 mb-5">
+        <button className="btn" id="test-sources" disabled={busy} onClick={testAll}>{busy ? t('testing') : t('test_sources')}</button>
+        {Object.keys(tests).length > 0 && !busy && <button className="btn-ghost" id="copy-report" onClick={copyReport}>{t('copy_report')}</button>}
+      </div>
       {groups.map((g) => (
         <section key={g} className="mb-5">
           <h2 className="font-semibold mb-2">{t(('group_' + g) as Key)}</h2>

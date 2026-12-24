@@ -36,9 +36,28 @@ export class ProviderError extends Error {
 
 export const isNative = () => Capacitor.isNativePlatform()
 
-const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
+// Web engines get the desktop page (same as SearXNG); official APIs get an honest app name with a contact link,
+// which Wikipedia and others require from automated users.
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
+export const APP_UA = 'OmniSearch/0.2 (Android; personal search app; +https://github.com/bodax7/OmniSearch)'
 
-export interface HttpOpts { method?: 'GET' | 'POST'; headers?: Record<string, string>; form?: Record<string, string>; timeout?: number; signal?: AbortSignal }
+export interface HttpOpts { method?: 'GET' | 'POST'; headers?: Record<string, string>; form?: Record<string, string>; timeout?: number; signal?: AbortSignal; ua?: 'browser' | 'app' }
+
+/** Last answer per source, kept so the source test can show what the site actually sent. */
+export const lastAnswer = new Map<string, { status: number; url: string; sample: string }>()
+export function remember(id: string, r: HttpRes) {
+  const sample = r.text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+  lastAnswer.set(id, { status: r.status, url: r.url, sample })
+}
+
+/** One request at a time per site, with a gap, so engines don't take us for a robot. */
+const lanes = new Map<string, Promise<unknown>>()
+export function lane<T>(key: string, gapMs: number, f: () => Promise<T>): Promise<T> {
+  const prev = lanes.get(key) || Promise.resolve()
+  const run = prev.catch(() => {}).then(f)
+  lanes.set(key, run.catch(() => {}).then(() => new Promise((r) => setTimeout(r, gapMs))))
+  return run
+}
 export interface HttpRes { status: number; text: string; url: string }
 
 /** One HTTP call. In the Android app it goes out natively from the phone (no browser limits); in a browser it is a normal fetch. */
@@ -49,7 +68,8 @@ export async function http(url: string, o: HttpOpts = {}): Promise<HttpRes> {
   if (body) headers['Content-Type'] = 'application/x-www-form-urlencoded'
   if (o.signal?.aborted) throw new ProviderError('skipped', 'cancelled')
   if (isNative()) {
-    headers['User-Agent'] = headers['User-Agent'] || UA
+    headers['User-Agent'] = headers['User-Agent'] || (o.ua === 'app' ? APP_UA : BROWSER_UA)
+    if (o.ua !== 'app') { headers['Accept-Language'] = headers['Accept-Language'] || 'en-US,en;q=0.7,ar;q=0.5'; headers['Sec-Fetch-Dest'] = 'document'; headers['Sec-Fetch-Mode'] = 'navigate' }
     const p = CapacitorHttp.request({ url, method: o.method || 'GET', headers, data: body, responseType: 'text', connectTimeout: timeout, readTimeout: timeout })
     const r = await withTimeout(p, timeout + 1000, o.signal)
     return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data), url: r.url || url }

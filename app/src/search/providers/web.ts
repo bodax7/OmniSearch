@@ -1,7 +1,7 @@
 // General web search engines, read from their plain HTML pages (request shapes and page structure
 // follow SearXNG's maintained engines). These only work from the Android app: browsers block them.
 import ddgRegions from '../ddg-regions.json'
-import { ProviderError, checkStatus, engineQuery, firstCountry, firstLang, html, http, txt, type Ctx, type Provider, type Result } from '../core'
+import { ProviderError, checkStatus, engineQuery, firstCountry, firstLang, html, http, lane, remember, txt, type Ctx, type Provider, type Result } from '../core'
 
 const regions = ddgRegions as Record<string, string>
 
@@ -42,13 +42,16 @@ export async function ddgSearch(q: string, ctx: Ctx): Promise<Result[]> {
   const form: Record<string, string> = { q, b: '', kl }
   const df = ({ day: 'd', week: 'w', month: 'm', year: 'y', any: '' } as const)[p.date]
   if (df) form.df = df
-  const r = await http('https://html.duckduckgo.com/html/', {
+  const r = await lane('duckduckgo', 1500, () => http('https://html.duckduckgo.com/html/', {
     method: 'POST', form, signal: ctx.signal,
-    headers: { Referer: 'https://html.duckduckgo.com/', Cookie: `kl=${kl}${df ? '; df=' + df : ''}` },
-  })
+    headers: { Referer: 'https://html.duckduckgo.com/', 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-User': '?1', Cookie: `kl=${kl}${df ? '; df=' + df : ''}` },
+  }))
+  remember('duckduckgo', r)
   if (r.status === 303 || r.status === 202) throw new ProviderError('rate_limited', 'DuckDuckGo: slow down')
   checkStatus(r, 'DuckDuckGo')
-  return parseDuckDuckGo(r.text)
+  const out = parseDuckDuckGo(r.text)
+  if (!out.length && !/class="no-results"|No results\./i.test(r.text)) throw new ProviderError('error', 'DuckDuckGo: unexpected page')
+  return out
 }
 
 export function parseBing(text: string): Result[] {
@@ -89,9 +92,12 @@ export async function bingSearch(q: string, ctx: Ctx): Promise<Result[]> {
   const f = ({ day: 'ez1', week: 'ez2', month: 'ez3', year: '', any: '' } as const)[p.date]
   if (f) u.set('filters', `ex1:"${f}"`)
   if (p.date === 'year') { const d = Math.floor(Date.now() / 86400000); u.set('filters', `ex1:"ez5_${d - 365}_${d}"`) }
-  const r = await http('https://www.bing.com/search?' + u, { signal: ctx.signal, headers: { Cookie: lang ? `_EDGE_CD=m=${lang}&u=${lang}` : '' } })
+  const r = await lane('bing', 800, () => http('https://www.bing.com/search?' + u, { signal: ctx.signal, headers: { Cookie: lang ? `_EDGE_CD=m=${lang}&u=${lang}` : '' } }))
+  remember('bing', r)
   checkStatus(r, 'Bing')
-  return parseBing(r.text)
+  const out = parseBing(r.text)
+  if (!out.length && !/class="b_no"|There are no results/i.test(r.text)) throw new ProviderError('error', 'Bing: unexpected page')
+  return out
 }
 
 export function parseGoogle(text: string, url: string): Result[] {
@@ -124,7 +130,8 @@ export async function googleSearch(q: string, ctx: Ctx): Promise<Result[]> {
   const t = ({ day: 'd', week: 'w', month: 'm', year: 'y', any: '' } as const)[p.date]
   if (t) args.push(['tbs', 'qdr:' + t])
   args.push(['adtest', 'on'], ['adtest-useragent', 'SAMSUNG-GT-S5230'], ['adtest', 'preview'])
-  const r = await http('https://www.google.com/search?' + new URLSearchParams(args), { signal: ctx.signal, headers: { Accept: '*/*', Cookie: 'CONSENT=YES+' } })
+  const r = await lane('google', 1500, () => http('https://www.google.com/search?' + new URLSearchParams(args), { signal: ctx.signal, headers: { Accept: '*/*', Cookie: 'CONSENT=YES+' } }))
+  remember('google', r)
   if (r.status === 302 || r.status === 429) throw new ProviderError('blocked', 'Google asked for a check')
   checkStatus(r, 'Google')
   return parseGoogle(r.text, r.url)
@@ -154,7 +161,9 @@ export const yahoo: Provider = {
     if (ctx.page > 1) { u.set('b', String(ctx.page * 7 + 1)); u.set('pz', '7') } else u.set('iscqry', '')
     const lang = firstLang(p)
     const sB = new URLSearchParams({ v: '1', vm: 'p', fl: '1', vl: 'lang_' + (lang || 'any'), pn: '10', rw: 'new', userset: '1' })
-    const r = await http('https://search.yahoo.com/search?' + u, { signal: ctx.signal, headers: { Cookie: 'sB=' + encodeURIComponent(sB.toString()) } })
+    let r = await lane('yahoo', 1000, () => http('https://search.yahoo.com/search?' + u, { signal: ctx.signal, headers: { Cookie: 'sB=' + encodeURIComponent(sB.toString()) } }))
+    if (r.status >= 500) r = await lane('yahoo', 1000, () => http('https://search.yahoo.com/search?' + u, { signal: ctx.signal })) // retry without the settings cookie
+    remember('yahoo', r)
     checkStatus(r, 'Yahoo')
     return parseYahoo(r.text)
   },
@@ -163,11 +172,12 @@ export const yahoo: Provider = {
 /** Social platforms and other closed sites: searched through the public web engines with site:, so only posts those engines can see. */
 export function siteProvider(id: string, name: string, sites: string[], group: Provider['group'] = 'social'): Provider {
   return {
-    id, name, group, reach: 'native', caps: { country: true, language: true, date: true }, via: 'DuckDuckGo / Bing',
+    id, name, group, reach: 'native', caps: { country: true, language: true, date: true }, via: 'Bing / DuckDuckGo',
     async search(ctx) {
       const q = engineQuery(ctx.params, { sites })
-      try { const r = await ddgSearch(q, ctx); if (r.length) return r.map((x) => ({ ...x, provider: id })) } catch (e) { if (!(e instanceof ProviderError)) throw e }
-      return (await bingSearch(q, ctx)).map((x) => ({ ...x, provider: id }))
+      let first: unknown = null
+      try { const r = await bingSearch(q, ctx); if (r.length) return r.map((x) => ({ ...x, provider: id })) } catch (e) { first = e }
+      try { return (await ddgSearch(q, ctx)).map((x) => ({ ...x, provider: id })) } catch (e) { throw first instanceof ProviderError ? first : e }
     },
   }
 }

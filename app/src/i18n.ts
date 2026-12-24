@@ -44,7 +44,7 @@ const ar = {
   sources_title: 'المصادر', sources_hint: 'شغّل أو اقفل أي مصدر. البحث بيتعمل في الشغّالين بس.', test_sources: 'افحص كل المصادر دلوقتي',
   testing: 'بيفحص…', last_test: 'آخر فحص', group_web: 'محركات بحث', group_social: 'منصات تواصل', group_video: 'فيديو', group_knowledge: 'موسوعات',
   group_science: 'أبحاث علمية', group_code: 'برمجة', group_archive: 'أرشيف', reach_native: 'تطبيق الأندرويد', reach_any: 'التطبيق والمتصفح',
-  only_these: 'دوّر في دول بس', cancel_search: 'وقّف البحث',
+  only_these: 'دوّر في دول بس', cancel_search: 'وقّف البحث', copy_report: 'انسخ تقرير الفحص',
 }
 const en: typeof ar = {
   appName: 'OmniSearch',
@@ -89,7 +89,7 @@ const en: typeof ar = {
   sources_title: 'Sources', sources_hint: 'Turn any source on or off. Searches use the ones that are on.', test_sources: 'Test every source now',
   testing: 'Testing…', last_test: 'Last test', group_web: 'Search engines', group_social: 'Social platforms', group_video: 'Video', group_knowledge: 'Encyclopedias',
   group_science: 'Scientific papers', group_code: 'Code', group_archive: 'Archives', reach_native: 'Android app', reach_any: 'App and browser',
-  only_these: 'Search only these', cancel_search: 'Stop search',
+  only_these: 'Search only these', cancel_search: 'Stop search', copy_report: 'Copy test report',
 }
 export type Key = keyof typeof ar
 export const dict: Record<Lang, typeof ar> = { ar, en }

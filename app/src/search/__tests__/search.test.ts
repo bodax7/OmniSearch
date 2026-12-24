@@ -111,3 +111,16 @@ describe('running a search', () => {
     expect(last!.done).toBe(true)
   })
 })
+
+describe('one request at a time per site', () => {
+  it('runs in order with a gap and survives a failure', async () => {
+    const { lane } = await import('../core')
+    const log: string[] = []
+    const t0 = Date.now()
+    const a = lane('x', 50, async () => { log.push('a'); throw new Error('fail') }).catch(() => log.push('a-failed'))
+    const b = lane('x', 50, async () => { log.push('b'); return 1 })
+    await Promise.all([a, b])
+    expect(log).toEqual(['a', 'a-failed', 'b'])
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(45)
+  })
+})
