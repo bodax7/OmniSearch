@@ -2,7 +2,8 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import type { SearchParams } from '../lib/types'
 
-export type Group = 'web' | 'social' | 'video' | 'knowledge' | 'science' | 'code' | 'archive'
+export type Group = 'web' | 'news' | 'social' | 'video' | 'images' | 'audio' | 'knowledge' | 'books' | 'science' | 'code' | 'archive'
+export const GROUPS: Group[] = ['web', 'news', 'social', 'video', 'images', 'audio', 'knowledge', 'books', 'science', 'code', 'archive']
 export type State = 'ok' | 'empty' | 'blocked' | 'rate_limited' | 'error' | 'timeout' | 'needs_app' | 'skipped'
 
 export interface Result {
@@ -39,7 +40,7 @@ export const isNative = () => Capacitor.isNativePlatform()
 
 // Web engines get the desktop page (same as SearXNG); official APIs get an honest app name with a contact link,
 // which Wikipedia and others require from automated users.
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
+export const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0'
 export const APP_UA = 'OmniSearch/0.2 (Android; personal search app; +https://github.com/bodax7/OmniSearch)'
 
 export interface HttpOpts { method?: 'GET' | 'POST'; headers?: Record<string, string>; form?: Record<string, string>; timeout?: number; signal?: AbortSignal; ua?: 'browser' | 'app' }

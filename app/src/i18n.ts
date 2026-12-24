@@ -43,7 +43,7 @@ const ar = {
   via: 'عن طريق', export_csv: 'تصدير CSV', merge_dupes: 'ادمج النتايج المكررة', searching_in: 'بيدوّر في', of: 'من',
   sources_title: 'المصادر', sources_hint: 'شغّل أو اقفل أي مصدر. البحث بيتعمل في الشغّالين بس.', test_sources: 'افحص كل المصادر دلوقتي',
   testing: 'بيفحص…', last_test: 'آخر فحص', group_web: 'محركات بحث', group_social: 'منصات تواصل', group_video: 'فيديو', group_knowledge: 'موسوعات',
-  group_science: 'أبحاث علمية', group_code: 'برمجة', group_archive: 'أرشيف', reach_native: 'تطبيق الأندرويد', reach_any: 'التطبيق والمتصفح',
+  group_science: 'أبحاث علمية', group_code: 'برمجة', group_archive: 'أرشيف', group_news: 'أخبار', group_images: 'صور', group_audio: 'بودكاست', group_books: 'كتب', verify: 'اتحقق بنفسك', verify_hint: 'حل التحقق في الصفحة اللي هتفتح، وبعدها اقفلها وهنجرب تاني.', verify_ok: 'اتحقق واشتغل', verify_still: 'لسه رافض بعد التحقق', reach_native: 'تطبيق الأندرويد', reach_any: 'التطبيق والمتصفح',
   only_these: 'دوّر في دول بس', cancel_search: 'وقّف البحث', copy_report: 'انسخ تقرير الفحص',
 }
 const en: typeof ar = {
@@ -88,7 +88,7 @@ const en: typeof ar = {
   via: 'via', export_csv: 'Export CSV', merge_dupes: 'Merge duplicate results', searching_in: 'Searching', of: 'of',
   sources_title: 'Sources', sources_hint: 'Turn any source on or off. Searches use the ones that are on.', test_sources: 'Test every source now',
   testing: 'Testing…', last_test: 'Last test', group_web: 'Search engines', group_social: 'Social platforms', group_video: 'Video', group_knowledge: 'Encyclopedias',
-  group_science: 'Scientific papers', group_code: 'Code', group_archive: 'Archives', reach_native: 'Android app', reach_any: 'App and browser',
+  group_science: 'Scientific papers', group_code: 'Code', group_archive: 'Archives', group_news: 'News', group_images: 'Images', group_audio: 'Podcasts', group_books: 'Books', verify: 'Verify yourself', verify_hint: 'Solve the check on the page that opens, then close it and we will try again.', verify_ok: 'Verified, working now', verify_still: 'Still refusing after the check', reach_native: 'Android app', reach_any: 'App and browser',
   only_these: 'Search only these', cancel_search: 'Stop search', copy_report: 'Copy test report',
 }
 export type Key = keyof typeof ar

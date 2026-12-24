@@ -170,3 +170,25 @@ describe('fixes from the second phone test', () => {
     expect(await firstWorking([async () => []], keep)).toEqual([])
   })
 })
+
+describe('new sources (0.3.0)', () => {
+  it('news feeds', async () => {
+    const m = await import('../providers/more')
+    const g = m.parseGoogleNews('<?xml version="1.0"?><rss><channel><item><title>خبر مهم - الأهرام</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Thu, 24 Dec 2026 10:00:00 GMT</pubDate><source url="https://ahram.org.eg">الأهرام</source></item></channel></rss>')
+    expect(g).toEqual([{ url: 'https://news.google.com/rss/articles/abc', title: 'خبر مهم', snippet: 'الأهرام', provider: 'googlenews', date: '2026-12-24', author: 'الأهرام' }])
+    const b = m.parseBingNews('<?xml version="1.0"?><rss xmlns:News="https://www.bing.com/news/search?q=x&amp;format=rss"><channel><item><title>T</title><link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fa.com%2fn&amp;c=1</link><description>&lt;b&gt;d&lt;/b&gt;</description><News:Source>A</News:Source></item></channel></rss>')
+    expect(b[0].url).toBe('https://a.com/n'); expect(b[0].snippet).toBe('d'); expect(b[0].author).toBe('A')
+  })
+  it('json sources', async () => {
+    const m = await import('../providers/more')
+    expect(m.parseBluesky({ posts: [{ uri: 'at://did:plc:1/app.bsky.feed.post/3k', author: { handle: 'a.bsky.social' }, record: { text: 'hello', createdAt: '2026-12-01T00:00:00Z' } }] })[0].url).toBe('https://bsky.app/profile/a.bsky.social/post/3k')
+    expect(m.parseLemmy({ posts: [{ post: { name: 'P', ap_id: 'https://lemmy.world/post/1' }, community: { name: 'c' } }] })[0]).toMatchObject({ url: 'https://lemmy.world/post/1', author: 'c/c' })
+    expect(m.parseDailymotion({ list: [{ id: 'x', title: 'V', url: 'https://www.dailymotion.com/video/x', created_time: 0 }] })[0].title).toBe('V')
+    expect(m.parseOpenverse({ results: [{ title: 'I', foreign_landing_url: 'https://flickr.com/p', url: 'https://i.jpg', license: 'by' }] })[0]).toMatchObject({ url: 'https://flickr.com/p', thumbnail: 'https://i.jpg' })
+    expect(m.parsePodcasts({ results: [{ collectionName: 'Pod', collectionViewUrl: 'https://podcasts.apple.com/p' }] })[0].title).toBe('Pod')
+    expect(m.parseOpenLibrary({ docs: [{ key: '/works/OL1W', title: 'B', author_name: ['A'] }] })[0].url).toBe('https://openlibrary.org/works/OL1W')
+    expect(m.parseGoogleBooks({ items: [{ id: 'g', volumeInfo: { title: 'GB', imageLinks: { thumbnail: 'http://x/t' } } }] })[0]).toMatchObject({ url: 'https://books.google.com/books?id=g', thumbnail: 'https://x/t' })
+    expect(m.parseQuran({ search: { results: [{ verse_key: '2:255', text: '<em>الله</em> لا إله إلا هو' }] } })[0]).toMatchObject({ url: 'https://quran.com/2/255', snippet: 'الله لا إله إلا هو' })
+    expect(m.parseCrossref({ message: { items: [{ DOI: '10.1/x', title: ['Paper'], issued: { 'date-parts': [[2020, 5]] } }] } })[0]).toMatchObject({ url: 'https://doi.org/10.1/x', date: '2020-05' })
+  })
+})

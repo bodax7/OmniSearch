@@ -3,17 +3,25 @@ import type { SearchParams } from '../lib/types'
 import { ProviderError, isNative, words, type Provider, type Result, type State } from './core'
 import { archive, arxiv, github, hackernews, openalex, pubmed, reddit, stackoverflow, wikipedia, youtube } from './providers/apis'
 import { bing, duckduckgo, google, siteProvider, yahoo } from './providers/web'
+import { bingnews, bluesky, crossref, dailymotion, googlebooks, googlenews, lemmy, openlibrary, openverse, podcasts, quran } from './providers/more'
 
 export const PROVIDERS: Provider[] = [
   duckduckgo, bing, google, yahoo,
-  wikipedia, youtube, reddit,
+  googlenews, bingnews,
+  wikipedia, quran, youtube, dailymotion, reddit, bluesky, lemmy,
   siteProvider('telegram', 'Telegram', ['t.me']),
   siteProvider('x', 'X (Twitter)', ['x.com', 'twitter.com']),
   siteProvider('facebook', 'Facebook', ['facebook.com']),
   siteProvider('instagram', 'Instagram', ['instagram.com']),
   siteProvider('tiktok', 'TikTok', ['tiktok.com']),
   siteProvider('linkedin', 'LinkedIn', ['linkedin.com']),
-  hackernews, github, stackoverflow, openalex, arxiv, pubmed, archive,
+  siteProvider('threads', 'Threads', ['threads.net', 'threads.com']),
+  siteProvider('pinterest', 'Pinterest', ['pinterest.com']),
+  siteProvider('quora', 'Quora', ['quora.com']),
+  siteProvider('medium', 'Medium', ['medium.com']),
+  siteProvider('whatsapp', 'قنوات واتساب', ['whatsapp.com']),
+  openverse, podcasts, openlibrary, googlebooks,
+  hackernews, github, stackoverflow, openalex, crossref, arxiv, pubmed, archive,
 ]
 export const providerById = (id: string) => PROVIDERS.find((p) => p.id === id)
 

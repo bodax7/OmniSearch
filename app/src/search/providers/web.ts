@@ -209,7 +209,7 @@ export function siteProvider(id: string, name: string, sites: string[], group: P
     async search(ctx) {
       const q = engineQuery(ctx.params, { sites })
       const mine = (rs: Result[]) => rs.filter((x) => onSites(x.site ? 'https://' + x.site : x.url, sites)).map((x) => ({ ...x, provider: id }))
-      return firstWorking([() => bingSearch(q, ctx), () => yahooSearch(q, ctx), () => googleSearch(q, ctx), () => ddgSearch(q, ctx)], mine)
+      return siteSearch(q, ctx, mine)
     },
   }
 }
@@ -217,6 +217,17 @@ export function siteProvider(id: string, name: string, sites: string[], group: P
 /** True when the address belongs to one of the sites (engines sometimes ignore site:). */
 export function onSites(url: string, sites: string[]) {
   try { const h = new URL(url).hostname.toLowerCase(); return sites.some((s) => h === s || h.endsWith('.' + s)) } catch { return false }
+}
+
+// Engines for site: searches, best first. The one that last gave results moves to the front, so later searches are faster.
+const SITE_ENGINES: Record<string, (q: string, ctx: Ctx) => Promise<Result[]>> = { bing: bingSearch, yahoo: yahooSearch, google: googleSearch, duckduckgo: ddgSearch }
+let siteOrder = ['bing', 'yahoo', 'google', 'duckduckgo']
+export async function siteSearch(q: string, ctx: Ctx, keep: (r: Result[]) => Result[]): Promise<Result[]> {
+  const order = siteOrder.slice()
+  let won = -1
+  const r = await firstWorking(order.map((id, i) => async () => { const x = await SITE_ENGINES[id](q, ctx); if (keep(x).length) won = i; return x }), keep)
+  if (won > 0) siteOrder = [order[won], ...order.filter((_, i) => i !== won)]
+  return r
 }
 
 /** Tries engines in order and returns the first that gives matching results; empty only if every engine answered with nothing. */
