@@ -1,0 +1,52 @@
+# OmniSearch search server — SearXNG settings.
+# Starts from SearXNG's own defaults and changes only what is listed here.
+use_default_settings: true
+
+general:
+  instance_name: "OmniSearch"
+  enable_metrics: false        # no statistics kept
+
+server:
+  # The real secret comes from the SEARXNG_SECRET environment variable (see .env).
+  secret_key: "change-me-by-env"
+  limiter: false               # access is already locked by the OmniSearch key in Caddy
+  image_proxy: false
+  public_instance: false
+  method: "GET"
+
+search:
+  safe_search: 0
+  autocomplete: "duckduckgo"
+  formats: [html, json]        # json is what the OmniSearch app reads
+  ban_time_on_fail: 5
+  max_ban_time_on_fail: 120
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 12.0
+  pool_connections: 100
+  pool_maxsize: 20
+  enable_http2: true
+
+# Engines SearXNG ships switched off; switched on here for wider coverage.
+# If one of them keeps failing (captchas, blocks), the app shows it as "unavailable" and the others carry on.
+engines:
+  - { name: google, disabled: false }
+  - { name: bing, disabled: false }
+  - { name: brave, disabled: false }
+  - { name: qwant, disabled: false }
+  - { name: yahoo, disabled: false }
+  - { name: yandex, disabled: false }
+  - { name: mwmbl, disabled: false }
+  - { name: marginalia, disabled: false }
+  - { name: wiby, disabled: false }
+  - { name: crossref, disabled: false }
+  - { name: openalex, disabled: false }
+  - { name: fdroid, disabled: false }
+  - { name: gitlab, disabled: false }
+  - { name: google play apps, disabled: false }
+  - { name: apple app store, disabled: false }
+  - { name: npm, disabled: false }
+  - { name: openlibrary, disabled: false }
+  - { name: peertube, disabled: false }
+  - { name: odysee, disabled: false }

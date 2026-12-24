@@ -1,0 +1,28 @@
+# Public HTTPS entrance for the search server. Caddy gets the HTTPS certificate by itself.
+# Every request must carry the private key in the X-Omni-Key header, so nobody else can use your server.
+{$OMNI_DOMAIN} {
+	encode zstd gzip
+	header {
+		Access-Control-Allow-Origin *
+		Access-Control-Allow-Headers "X-Omni-Key, Content-Type"
+		Access-Control-Allow-Methods "GET, OPTIONS"
+		Access-Control-Max-Age 86400
+		Referrer-Policy no-referrer
+		-Server
+	}
+	@preflight method OPTIONS
+	handle @preflight {
+		respond 204
+	}
+	@health path /omni-health
+	handle @health {
+		respond "ok" 200
+	}
+	@nokey not header X-Omni-Key {$OMNI_KEY}
+	handle @nokey {
+		respond "unauthorized" 401
+	}
+	handle {
+		reverse_proxy searxng:8080
+	}
+}

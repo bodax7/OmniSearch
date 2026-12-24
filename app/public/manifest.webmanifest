@@ -1,0 +1,2 @@
+{ "name": "OmniSearch", "short_name": "OmniSearch", "start_url": "./", "display": "standalone", "dir": "rtl", "lang": "ar",
+  "background_color": "#f6f7f5", "theme_color": "#0f3d3e", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

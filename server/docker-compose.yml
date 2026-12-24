@@ -1,0 +1,39 @@
+# OmniSearch search server: SearXNG (the meta search engine) behind Caddy (HTTPS + private key).
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      OMNI_DOMAIN: ${OMNI_DOMAIN}
+      OMNI_KEY: ${OMNI_KEY}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [searxng]
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: https://${OMNI_DOMAIN}/
+      SEARXNG_SECRET: ${SEARXNG_SECRET}
+      # Wikipedia and Wikidata require a contact address for anyone using them automatically.
+      SEARXNG_CONTACT_URL: mailto:${OMNI_CONTACT}
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+
+  # Keeps SearXNG on its newest version (engines change often), checked once a day.
+  watchtower:
+    image: containrrr/watchtower
+    restart: unless-stopped
+    command: --cleanup --interval 86400 searxng caddy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  caddy-data:
+  caddy-config:

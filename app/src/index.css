@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --bg: 246 247 245; --card: 255 255 255; --ink: 22 28 30; --muted: 98 108 112; --line: 222 226 224;
+  --brand: 15 110 104; --ok: 22 140 80; --warn: 190 120 10; --bad: 196 50 50; color-scheme: light; }
+.dark { --bg: 14 18 20; --card: 24 30 33; --ink: 232 236 235; --muted: 150 160 162; --line: 48 56 60;
+  --brand: 64 196 180; --ok: 80 200 130; --warn: 230 170 60; --bad: 240 100 100; color-scheme: dark; }
+html, body, #root { min-height: 100%; }
+body { font-family: "IBM Plex Sans Arabic", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+@layer components {
+  .card { @apply bg-card border border-line rounded-2xl p-4; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px] font-medium bg-brand text-white disabled:opacity-50 transition; }
+  .btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 min-h-[44px] font-medium border border-line text-ink bg-card; }
+  .input { @apply w-full rounded-xl border border-line bg-card text-ink px-3 min-h-[44px] text-base outline-none focus:border-brand; }
+  .label { @apply block text-sm text-muted mb-1; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full border border-line px-3 py-1 text-sm; }
+}
+:focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
