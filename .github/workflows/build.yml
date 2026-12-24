@@ -1,0 +1,113 @@
+name: بناء OmniSearch
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    env:
+      HAS_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
+      VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      VITE_SUPABASE_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install, test and build the app
+        run: |
+          set -e
+          # Never ship a secret database key inside the app.
+          if echo "$VITE_SUPABASE_KEY" | grep -q '^sb_secret_'; then echo "::error::SUPABASE_ANON_KEY is the SECRET key. Use the publishable key."; exit 1; fi
+          npm ci
+          npm test
+          npm run build
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Make the Android project
+        run: |
+          set -e
+          [ -d android ] || npx cap add android
+          npx cap sync android
+
+      - name: Build the APK
+        run: |
+          set -e
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            npx cap build android --androidreleasetype APK \
+              --keystorepath "$RUNNER_TEMP/release.jks" --keystorepass "$SIGNING_STORE_PASSWORD" \
+              --keystorealias "$SIGNING_KEY_ALIAS" --keystorealiaspass "$SIGNING_KEY_PASSWORD"
+            APK=$(find android/app/build/outputs/apk/release -name '*.apk' | grep -v unsigned | head -1)
+            [ -n "$APK" ] || APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+            cp "$APK" "../OmniSearch-$VERSION.apk"
+          else
+            echo "::warning::No signing key — building a test version only."
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            cp android/app/build/outputs/apk/debug/app-debug.apk "../OmniSearch-$VERSION-debug.apk"
+          fi
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniSearch-apk
+          path: OmniSearch-*.apk
+
+      - name: Publish to Releases
+        if: env.HAS_KEYSTORE == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}-build${{ github.run_number }}
+          name: OmniSearch ${{ env.VERSION }} (build ${{ github.run_number }})
+          body: نزّل الملف وثبّته فوق النسخة القديمة.
+          files: OmniSearch-${{ env.VERSION }}.apk
+          make_latest: true
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+        continue-on-error: true
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: app/dist
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the web version
+        id: deployment
+        uses: actions/deploy-pages@v4
