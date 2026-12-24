@@ -145,3 +145,28 @@ describe('fixes from the phone test', () => {
     expect(onSites('https://evil-linkedin.com', ['linkedin.com'])).toBe(false)
   })
 })
+
+describe('fixes from the second phone test', () => {
+  it('Google coded links are kept with the visible address', async () => {
+    const { parseGoogle } = await import('../providers/web')
+    const card = (href: string, site: string) => `<div class="zMzFAb"><a class="fuLhoc ZWRArf" href="${href}"><span class="CVA68e">T ${site}</span> <span class="dXDvrc"><span class="fYyStc">${site}</span></span></a><span class="FrIlee"><span class="fYyStc">snip</span></span></div>`
+    const r = parseGoogle(card('/url?opi=1&q=CAESVQHEIk&sa=U', 'www.wikipedia.org') + card('/url?q=https://en.wikipedia.org/wiki/X&sa=U', 'en.wikipedia.org'), 'https://www.google.com/search')
+    expect(r.length).toBe(2)
+    expect(r[0].url.startsWith('https://www.google.com/url?')).toBe(true)
+    expect(r[0].site).toBe('www.wikipedia.org')
+    expect(r[1].url).toBe('https://en.wikipedia.org/wiki/X')
+  })
+  it('social search moves to the next engine when one refuses or ignores site:', async () => {
+    const { firstWorking, onSites } = await import('../providers/web')
+    const { ProviderError } = await import('../core')
+    const keep = (rs: any[]) => rs.filter((x) => onSites(x.site ? 'https://' + x.site : x.url, ['t.me']))
+    const r = await firstWorking([
+      async () => [{ url: 'https://youtube.com/a', title: 'a', snippet: '', provider: 'bing' }],
+      async () => { throw new ProviderError('blocked', 'no') },
+      async () => [{ url: 'https://www.google.com/url?q=x', site: 't.me', title: 'b', snippet: '', provider: 'google' }],
+    ], keep)
+    expect(r.length).toBe(1)
+    await expect(firstWorking([async () => { throw new ProviderError('blocked', 'x') }], keep)).rejects.toThrow()
+    expect(await firstWorking([async () => []], keep)).toEqual([])
+  })
+})

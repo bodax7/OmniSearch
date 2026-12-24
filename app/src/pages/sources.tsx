@@ -45,7 +45,7 @@ export function Sources() {
   const copyReport = () => {
     const rows = PROVIDERS.map((p) => { const ts = tests[p.id]; const a = lastAnswer.get(p.id)
       return { id: p.id, state: ts?.state, count: ts?.count, ms: ts?.ms, message: ts?.message, ...(ts && a && (ts.state !== 'ok' || ts.count < 5) ? { http: a.status, url: a.url.slice(0, 120), sample: a.sample, ...(['google', 'bing', 'duckduckgo'].includes(p.id) ? { raw: a.raw } : {}) } : {}) } })
-    navigator.clipboard?.writeText(JSON.stringify({ app: '0.2.2', at: new Date().toISOString(), rows }, null, 1)).then(() => toast(t('copied'))).catch(() => toast(t('error'), true))
+    navigator.clipboard?.writeText(JSON.stringify({ app: '0.2.3', at: new Date().toISOString(), rows }, null, 1)).then(() => toast(t('copied'))).catch(() => toast(t('error'), true))
   }
   const groups: Group[] = ['web', 'social', 'video', 'knowledge', 'science', 'code', 'archive']
   return (

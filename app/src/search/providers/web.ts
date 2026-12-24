@@ -134,12 +134,18 @@ export function parseGoogle(text: string, url: string): Result[] {
     const a = card.querySelector('a.fuLhoc')
     if (!a) return
     const raw = a.getAttribute('href') || ''
-    let url = raw
-    try { const t = new URL(raw, 'https://www.google.com').searchParams.get('q'); if (t?.startsWith('http')) url = t } catch { /* keep raw */ }
+    let url = '', site: string | undefined
+    try {
+      const u = new URL(raw, 'https://www.google.com'), t = u.searchParams.get('q')
+      // Google now often hides the target inside a coded link; that link still opens the page, so keep it and show the visible address.
+      if (t?.startsWith('http')) url = t
+      else if (u.pathname === '/url') { url = u.href; site = txt(a.querySelector('span.dXDvrc, span.fYyStc')).split(/\s|›/)[0] || undefined }
+      else url = u.href
+    } catch { return }
     const title = txt(card.querySelector('span.CVA68e'))
     if (!title || !/^https?:/.test(url)) return
     const sn = card.querySelector('span.FrIlee span.fYyStc:not(.YVIcad)')
-    out.push({ url, title, snippet: txt(sn), provider: 'google' })
+    out.push({ url, title, snippet: txt(sn), provider: 'google', ...(site ? { site } : {}) })
   })
   if (!out.length && /enablejs|Please click here if you are not redirected/i.test(text)) throw new ProviderError('blocked', 'Google refused a non-browser request')
   return out
@@ -179,9 +185,11 @@ export function parseYahoo(text: string): Result[] {
 }
 export const yahoo: Provider = {
   id: 'yahoo', name: 'Yahoo', group: 'web', reach: 'native', caps: { language: true, date: true, paging: true },
-  async search(ctx) {
+  async search(ctx) { return yahooSearch(engineQuery(ctx.params), ctx) },
+}
+export async function yahooSearch(q: string, ctx: Ctx): Promise<Result[]> {
     const p = ctx.params
-    const u = new URLSearchParams({ p: engineQuery(p) })
+    const u = new URLSearchParams({ p: q })
     const t = ({ day: 'd', week: 'w', month: 'm', year: '', any: '' } as const)[p.date]
     if (t) u.set('btf', t)
     if (ctx.page > 1) { u.set('b', String(ctx.page * 7 + 1)); u.set('pz', '7') } else u.set('iscqry', '')
@@ -192,19 +200,16 @@ export const yahoo: Provider = {
     remember('yahoo', r)
     checkStatus(r, 'Yahoo')
     return parseYahoo(r.text)
-  },
 }
 
 /** Social platforms and other closed sites: searched through the public web engines with site:, so only posts those engines can see. */
 export function siteProvider(id: string, name: string, sites: string[], group: Provider['group'] = 'social'): Provider {
   return {
-    id, name, group, reach: 'native', caps: { country: true, language: true, date: true }, via: 'Bing / DuckDuckGo',
+    id, name, group, reach: 'native', caps: { country: true, language: true, date: true }, via: 'Bing / Yahoo / Google / DuckDuckGo',
     async search(ctx) {
       const q = engineQuery(ctx.params, { sites })
-      const mine = (rs: Result[]) => rs.filter((x) => onSites(x.url, sites)).map((x) => ({ ...x, provider: id }))
-      let first: unknown = null
-      try { const r = mine(await bingSearch(q, ctx)); if (r.length) return r } catch (e) { first = e }
-      try { return mine(await ddgSearch(q, ctx)) } catch (e) { throw first instanceof ProviderError ? first : e }
+      const mine = (rs: Result[]) => rs.filter((x) => onSites(x.site ? 'https://' + x.site : x.url, sites)).map((x) => ({ ...x, provider: id }))
+      return firstWorking([() => bingSearch(q, ctx), () => yahooSearch(q, ctx), () => googleSearch(q, ctx), () => ddgSearch(q, ctx)], mine)
     },
   }
 }
@@ -212,4 +217,14 @@ export function siteProvider(id: string, name: string, sites: string[], group: P
 /** True when the address belongs to one of the sites (engines sometimes ignore site:). */
 export function onSites(url: string, sites: string[]) {
   try { const h = new URL(url).hostname.toLowerCase(); return sites.some((s) => h === s || h.endsWith('.' + s)) } catch { return false }
+}
+
+/** Tries engines in order and returns the first that gives matching results; empty only if every engine answered with nothing. */
+export async function firstWorking(tries: (() => Promise<Result[]>)[], keep: (r: Result[]) => Result[]): Promise<Result[]> {
+  let firstErr: unknown = null, answered = false
+  for (const f of tries) {
+    try { const r = keep(await f()); answered = true; if (r.length) return r } catch (e) { if (!firstErr) firstErr = e }
+  }
+  if (answered || !firstErr) return []
+  throw firstErr
 }

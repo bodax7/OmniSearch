@@ -13,6 +13,7 @@ export interface Result {
   date?: string // only when the source gives one
   thumbnail?: string
   author?: string
+  site?: string // shown address when the link is the engine's own redirect
 }
 export interface Caps { country?: boolean; language?: boolean; date?: boolean; paging?: boolean }
 export interface Ctx { params: SearchParams; page: number; signal: AbortSignal }

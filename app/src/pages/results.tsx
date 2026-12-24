@@ -102,7 +102,7 @@ export function Results() {
         {shown.map((it) => (
           <li key={it.key} className={`card ${hidden.has(it.key) ? 'opacity-50' : ''}`} data-sources={it.sources.join(',')}>
             <div className="text-xs text-muted flex flex-wrap gap-x-2 mb-1 break-all">
-              <span>{host(it.url)}</span>{it.date && <span>· {it.date}</span>}{it.author && <span>· {it.author}</span>}
+              <span>{it.site?.replace(/^www\./, '') || host(it.url)}</span>{it.date && <span>· {it.date}</span>}{it.author && <span>· {it.author}</span>}
             </div>
             <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-lg font-semibold text-brand leading-snug break-words">{it.title}</a>
             <div className="flex gap-3 mt-1">
