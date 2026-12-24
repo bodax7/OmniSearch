@@ -24,6 +24,8 @@ export interface DataStore {
   exportAll(): Promise<Record<string, unknown>>
 }
 
+import { paramsKey } from './snapshots'
+
 const now = () => new Date().toISOString()
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
 const HISTORY_LIMIT = 500
@@ -59,7 +61,9 @@ export class LocalStore implements DataStore {
   }
   async listHistory() { return this.read().history.sort((a, b) => b.created_at.localeCompare(a.created_at)) }
   async addHistory(p: SearchParams) {
-    this.mut((db) => { db.history.push({ id: uid(), params: p, created_at: now() }); db.history = db.history.slice(-HISTORY_LIMIT) })
+    // A repeated search moves to the top instead of piling up copies.
+    const k = paramsKey(p)
+    this.mut((db) => { db.history = db.history.filter((h) => paramsKey(h.params) !== k); db.history.push({ id: uid(), params: p, created_at: now() }); db.history = db.history.slice(-HISTORY_LIMIT) })
   }
   async deleteHistory(id: string) { this.mut((db) => { db.history = db.history.filter((x) => x.id !== id) }) }
   async clearHistory() { this.mut((db) => { db.history = [] }) }
@@ -131,7 +135,13 @@ export class CloudStore implements DataStore {
   }
   async deleteFolder(id: string) { await this.run(this.sb.from('search_folders').delete().eq('id', id)) }
   listHistory() { return this.list<HistoryItem>('search_history', 'created_at', async (r) => this.mirrorKey('history', r), () => this.cache.listHistory()) }
-  async addHistory(p: SearchParams) { await this.run(this.sb.from('search_history').insert({ params: p, user_id: this.user.id })) }
+  async addHistory(p: SearchParams) {
+    const k = paramsKey(p)
+    const { data } = await this.sb.from('search_history').select('id, params').contains('params', { q: p.q }).limit(200)
+    const old = (data as { id: string; params: SearchParams }[] | null)?.filter((h) => paramsKey(h.params) === k).map((h) => h.id) || []
+    if (old.length) await this.run(this.sb.from('search_history').delete().in('id', old))
+    await this.run(this.sb.from('search_history').insert({ params: p, user_id: this.user.id }))
+  }
   async deleteHistory(id: string) { await this.run(this.sb.from('search_history').delete().eq('id', id)) }
   async clearHistory() { await this.run(this.sb.from('search_history').delete().eq('user_id', this.user.id)) }
   listFavorites() { return this.list<FavoriteResult>('favorite_results', 'created_at', async (r) => this.mirrorKey('favorites', r), () => this.cache.listFavorites()) }

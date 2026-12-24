@@ -28,7 +28,7 @@ export const googlenews: Provider = {
     const r = await http('https://news.google.com/rss/search?' + u, { signal: ctx.signal })
     remember('googlenews', r)
     checkStatus(r, 'Google News')
-    return parseGoogleNews(r.text)
+    return parseGoogleNews(r.text).slice(0, 30)
   },
 }
 
@@ -182,6 +182,9 @@ export const googlebooks: Provider = {
     const u = new URLSearchParams({ q: plainQuery(ctx.params), maxResults: '20', startIndex: String((ctx.page - 1) * 20), ...(lang ? { langRestrict: lang } : {}) })
     const r = await http('https://www.googleapis.com/books/v1/volumes?' + u, { signal: ctx.signal, ua: 'app' })
     remember('googlebooks', r)
+    if (r.status === 429) { // the free shared daily quota ran out: find the books through the web engines instead
+      return siteSearch(plainQuery(ctx.params) + ' site:books.google.com', ctx, (rs) => rs.filter((x) => onSites(x.site ? 'https://' + x.site : x.url, ['books.google.com'])).map((x) => ({ ...x, provider: 'googlebooks' })))
+    }
     return parseGoogleBooks(json(r, 'Google Books'))
   },
 }

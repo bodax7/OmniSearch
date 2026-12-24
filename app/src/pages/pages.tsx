@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { download, useAct, useApp } from '../context'
 import { Confirm, Empty, Layout, ParamsLine, SaveDialog, SearchForm } from '../components/ui'
 import { emptyParams, type FavoriteResult, type Folder, type HistoryItem, type SavedSearch } from '../lib/types'
+import { clearSnapshots, deleteSnapshot, listSnapshots, paramsKey, searchSnapshots, type Snapshot } from '../lib/snapshots'
+import { encodeParams } from '../context'
+import { openInside, openOutside } from '../lib/links'
+import { providerById } from '../search/engine'
 
 function useLoad<T>(f: () => Promise<T>, init: T, deps: unknown[]) {
   const [v, setV] = useState<T>(init)
@@ -94,27 +98,52 @@ export function Saved() {
 
 // ------------------------------------------------------------------ history
 export function History() {
-  const { t, store, runSearch, bump } = useApp()
+  const { t, store, runSearch, bump, toast } = useApp()
   const act = useAct()
   const [items, err] = useLoad(() => store.listHistory(), [] as HistoryItem[], [store])
+  const [snaps] = useLoad(() => listSnapshots().catch(() => [] as Snapshot[]), [] as Snapshot[], [])
   const [filter, setFilter] = useState('')
+  const [old, setOld] = useState('')
+  const keys = useMemo(() => new Set(snaps.map((x) => x.key)), [snaps])
+  const hits = useMemo(() => searchSnapshots(snaps, old), [snaps, old])
   const shown = items.filter((h) => !filter || h.params.q.toLowerCase().includes(filter.toLowerCase()))
   return (
     <Layout title={t('nav_history')}>
       <h1 className="text-2xl font-bold mb-4">{t('nav_history')}</h1>
       {err && <p className="text-bad mb-3">{err}</p>}
+
+      <section className="card mb-5" id="old-search">
+        <h2 className="font-semibold">{t('old_title')}</h2>
+        <p className="text-xs text-muted mb-2">{t('old_hint')}</p>
+        <input id="old-q" className="input" placeholder={t('search') + '…'} value={old} onChange={(e) => setOld(e.target.value)} />
+        {old.trim() && (hits.length ? <ul className="mt-3 space-y-2" id="old-hits">{hits.map(({ item, snap }) => (
+          <li key={item.url} className="border-t border-line pt-2">
+            <a href={item.url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand break-words"
+              onClick={(e) => { e.preventDefault(); openOutside(item.url).catch(() => toast(t('error'), true)) }}>{item.title}</a>
+            {item.snippet && <p className="text-sm break-words">{item.snippet}</p>}
+            <div className="text-xs text-muted">{item.sources.map((s) => providerById(s)?.name).join('، ')} · {t('old_from')} «{snap.params.q}» · {new Date(snap.at).toLocaleDateString()}</div>
+          </li>))}</ul> : <p className="text-sm text-muted mt-3" id="old-none">{t('old_none')}</p>)}
+      </section>
+
       <div className="flex flex-wrap gap-2 mb-4">
         <input id="hist-filter" className="input !w-auto flex-1" placeholder={t('search') + '…'} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <button className="btn-ghost" onClick={() => act(async () => download('omnisearch-history.json', await store.listHistory()))}>{t('export_json')}</button>
-        <Confirm text={t('confirm_delete')} onYes={() => act(async () => { await store.clearHistory(); bump() })}>
+        <Confirm text={t('confirm_delete')} onYes={() => act(async () => { await store.clearHistory(); await clearSnapshots().catch(() => {}); bump() })}>
           {(ask) => <button className="btn-ghost text-bad" onClick={ask} disabled={!items.length}>{t('delete_history')}</button>}</Confirm>
+        {snaps.length > 0 && <Confirm text={t('confirm_delete')} onYes={() => act(async () => { await clearSnapshots(); bump() })}>
+          {(ask) => <button className="btn-ghost text-bad" id="snaps-clear" onClick={ask}>{t('snaps_clear')}</button>}</Confirm>}
       </div>
       {shown.length ? <ul className="space-y-2">{shown.map((h) => (
-        <li key={h.id} className="card flex items-center gap-3">
+        <li key={h.id} className="card flex flex-wrap items-center gap-3" data-history={h.params.q}>
           <div className="flex-1 min-w-0"><div className="font-medium break-words">{h.params.q}</div><ParamsLine p={h.params} />
             <div className="text-xs text-muted">{new Date(h.created_at).toLocaleString()}</div></div>
+          {keys.has(paramsKey(h.params)) && <a className="btn-ghost" data-snap href={'#/results?p=' + encodeParams(h.params) + '&snap=1'}>{t('snap_open')}</a>}
           <button className="btn-ghost" onClick={() => runSearch(h.params, false)}>{t('repeat')}</button>
-          <button className="btn-ghost" aria-label={t('delete')} onClick={() => act(async () => { await store.deleteHistory(h.id); bump() })}>✕</button>
+          <button className="btn-ghost" aria-label={t('delete')} onClick={() => act(async () => {
+            await store.deleteHistory(h.id)
+            if (!items.some((x) => x.id !== h.id && paramsKey(x.params) === paramsKey(h.params))) await deleteSnapshot(paramsKey(h.params)).catch(() => {})
+            bump()
+          })}>✕</button>
         </li>))}</ul> : <Empty>{t('history_empty')}</Empty>}
     </Layout>
   )
@@ -125,18 +154,25 @@ export function Favorites() {
   const { t, store, bump, toast } = useApp()
   const act = useAct()
   const [items, err] = useLoad(() => store.listFavorites(), [] as FavoriteResult[], [store])
+  const [filter, setFilter] = useState('')
+  const shown = items.filter((f) => !filter || [f.title, f.snippet, f.url, f.note, f.source].join(' ').toLowerCase().includes(filter.toLowerCase()))
   return (
     <Layout title={t('nav_favorites')}>
       <h1 className="text-2xl font-bold mb-4">{t('nav_favorites')}</h1>
       {err && <p className="text-bad mb-3">{err}</p>}
-      {items.length ? <ul className="space-y-2">{items.map((f) => (
+      {items.length > 0 && <div className="flex flex-wrap gap-2 mb-4">
+        <input id="fav-filter" className="input !w-auto flex-1" placeholder={t('search') + '…'} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <button className="btn-ghost" onClick={() => download('omnisearch-favorites.json', items)}>{t('export_json')}</button>
+      </div>}
+      {shown.length ? <ul className="space-y-2">{shown.map((f) => (
         <li key={f.id} className="card">
           <a href={f.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand break-words">{f.title || f.url}</a>
           <div className="text-xs text-muted break-all">{f.source} · {f.url}</div>
           {f.snippet && <p className="text-sm mt-1">{f.snippet}</p>}
           <textarea className="input mt-2 py-2" rows={2} placeholder={t('notes')} defaultValue={f.note}
             onBlur={(e) => e.target.value !== f.note && act(() => store.updateFavorite(f.id, { note: e.target.value }), t('saved_ok'))} />
-          <div className="flex gap-2 mt-2">
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button className="btn-ghost" onClick={() => openInside(f.url).catch(() => toast(t('error'), true))}>{t('open_inside')}</button>
             <button className="btn-ghost" onClick={() => navigator.clipboard?.writeText(f.url).then(() => toast(t('copied')))}>{t('copy_url')}</button>
             <button className="btn-ghost text-bad" onClick={() => act(async () => { await store.removeFavorite(f.id); bump() })}>{t('remove')}</button>
           </div>

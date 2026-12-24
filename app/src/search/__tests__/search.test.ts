@@ -192,3 +192,57 @@ describe('new sources (0.3.0)', () => {
     expect(m.parseCrossref({ message: { items: [{ DOI: '10.1/x', title: ['Paper'], issued: { 'date-parts': [[2020, 5]] } }] } })[0]).toMatchObject({ url: 'https://doi.org/10.1/x', date: '2020-05' })
   })
 })
+
+describe('phase 3: duplicates and kept results', () => {
+  const P = { q: 'test', mode: 'approx', exclude: [], countries: [], languages: [], date: 'any', types: [], providers: [] } as any
+  const R = (url: string, title: string, provider = 'x', extra = {}) => ({ url, title, snippet: '', provider, ...extra })
+  it('AMP and mobile copies share one address', async () => {
+    const { canonicalUrl } = await import('../engine')
+    expect(canonicalUrl('https://amp.cnn.com/a/b/amp')).toBe(canonicalUrl('https://www.cnn.com/a/b'))
+    expect(canonicalUrl('https://site.com/x?amp=1')).toBe(canonicalUrl('https://site.com/x'))
+  })
+  it('the same paper under different addresses is merged', async () => {
+    const { merge, docKey } = await import('../engine')
+    expect(docKey('https://doi.org/10.1038/nature12373')).toBe('doi:10.1038/nature12373')
+    expect(docKey('https://www.nature.com/articles/10.1038/NATURE12373.pdf')).toBe('doi:10.1038/nature12373')
+    expect(docKey('https://arxiv.org/pdf/2301.00001v2')).toBe(docKey('https://arxiv.org/abs/2301.00001'))
+    const m = merge([{ id: 'crossref', results: [R('https://doi.org/10.1038/nature12373', 'A paper')] }, { id: 'openalex', results: [R('https://www.nature.com/articles/10.1038/nature12373', 'A paper')] }], P)
+    expect(m.length).toBe(1); expect(m[0].sources).toEqual(['crossref', 'openalex']); expect(m[0].alts.length).toBe(1)
+  })
+  it('near-identical titles merge only on the same site and from different engines', async () => {
+    const { merge } = await import('../engine')
+    const t = 'How to learn Arabic grammar quickly at home'
+    expect(merge([{ id: 'bing', results: [R('https://a.com/p1', t)] }, { id: 'yahoo', results: [R('https://a.com/p1-copy', t + '!')] }], P).length).toBe(1)
+    expect(merge([{ id: 'bing', results: [R('https://a.com/p1', t)] }, { id: 'yahoo', results: [R('https://b.com/p1', t)] }], P).length).toBe(2)
+    expect(merge([{ id: 'bing', results: [R('https://a.com/p1', t), R('https://a.com/p2', t)] }], P).length).toBe(2)
+    expect(merge([{ id: 'bing', results: [R('https://a.com/p1', t)] }, { id: 'yahoo', results: [R('https://a.com/p2', t)] }], P, false).length).toBe(2)
+  })
+  it('one key per search, whatever the filter order', async () => {
+    const { paramsKey } = await import('../../lib/snapshots')
+    expect(paramsKey({ ...P, countries: ['eg', 'sa'] })).toBe(paramsKey({ ...P, countries: ['SA', 'eg'] }))
+    expect(paramsKey({ ...P, q: 'أحمد' })).toBe(paramsKey({ ...P, q: 'احمد' }))
+    expect(paramsKey(P)).not.toBe(paramsKey({ ...P, mode: 'exact' }))
+  })
+  it('kept results are stored, replaced and searched (offline)', async () => {
+    const fake = await import('fake-indexeddb'); (globalThis as any).indexedDB = fake.indexedDB; (globalThis as any).IDBKeyRange = fake.IDBKeyRange
+    const s = await import('../../lib/snapshots')
+    const it = (url: string, title: string, snippet = '') => ({ url, title, snippet, provider: 'bing', key: url, alts: [], sources: ['bing'], score: 1, match: 'some' as const })
+    await s.saveSnapshot(P, [it('https://a.com', 'الذكاء الاصطناعي في مصر', 'مقال'), it('https://b.com', 'Cooking')])
+    await s.saveSnapshot({ ...P, q: 'other' }, [it('https://c.com', 'Other page about AI')])
+    await s.saveSnapshot(P, [it('https://a.com', 'الذكاء الاصطناعى فى مصر'), it('https://d.com', 'New one')]) // same search: replaces
+    const all = await s.listSnapshots()
+    expect(all.length).toBe(2)
+    expect((await s.getSnapshot(s.paramsKey(P)))!.items.map((x) => x.url)).toEqual(['https://a.com', 'https://d.com'])
+    expect(s.searchSnapshots(all, 'الذكاء مصر').map((h) => h.item.url)).toEqual(['https://a.com'])
+    expect(s.searchSnapshots(all, 'about ai').map((h) => h.snap.params.q)).toEqual(['other'])
+    await s.clearSnapshots(); expect((await s.listSnapshots()).length).toBe(0)
+  })
+  it('history keeps one entry per search', async () => {
+    const { LocalStore } = await import('../../lib/data')
+    const st = new LocalStore('test.hist')
+    const w = () => new Promise((r) => setTimeout(r, 5))
+    await st.addHistory(P); await w(); await st.addHistory({ ...P, q: 'b' }); await w(); await st.addHistory({ ...P })
+    const h = await st.listHistory()
+    expect(h.map((x) => x.params.q)).toEqual(['test', 'b'])
+  })
+})

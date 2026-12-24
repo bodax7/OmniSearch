@@ -69,9 +69,10 @@ export function canonicalUrl(raw: string): string {
   try {
     const u = new URL(raw)
     u.protocol = 'https:'
-    u.hostname = u.hostname.toLowerCase().replace(/^(www|m|mobile)\./, '')
+    u.hostname = u.hostname.toLowerCase().replace(/^(www|m|mobile|amp)\./, '')
     u.hash = ''
-    for (const k of Array.from(u.searchParams.keys())) if (TRACKING.test(k)) u.searchParams.delete(k)
+    for (const k of Array.from(u.searchParams.keys())) if (TRACKING.test(k) || (k === 'amp' && /^(1|true|)$/.test(u.searchParams.get(k) || '')) || (k === 'outputType' && u.searchParams.get(k) === 'amp')) u.searchParams.delete(k)
+    u.pathname = u.pathname.replace(/\/amp\/?$/, '/')
     u.searchParams.sort()
     if (u.pathname.length > 1 && u.pathname.endsWith('/')) u.pathname = u.pathname.replace(/\/+$/, '')
     const s = u.toString()
@@ -79,8 +80,30 @@ export function canonicalUrl(raw: string): string {
   } catch { return raw }
 }
 
+/** The same paper or record under different addresses: DOI, arXiv number, PubMed number. */
+export function docKey(url: string): string | null {
+  const u = (() => { try { return decodeURIComponent(url) } catch { return url } })()
+  const doi = u.match(/\b(10\.\d{4,9}\/[^\s?#&"<>]+)/i)
+  if (doi) return 'doi:' + doi[1].toLowerCase().replace(/(\.pdf|\/full|\/abstract|\/)$/i, '')
+  const ax = u.match(/arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?/i)
+  if (ax) return 'arxiv:' + ax[1].toLowerCase()
+  const pm = u.match(/(?:pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov\/pubmed)\/(\d+)/i)
+  if (pm) return 'pmid:' + pm[1]
+  return null
+}
+const hostOf = (r: Pick<Result, 'url' | 'site'>) => { try { return (r.site || new URL(r.url).hostname).toLowerCase().replace(/^(www|m|mobile|amp)\./, '') } catch { return '' } }
+const titleWords = (t: string) => new Set(norm(t).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter((w) => w.length > 1))
+/** Near-identical titles on the same site (e.g. a page and its mobile or AMP copy). Different sites are never merged on title alone. */
+export function sameTitle(a: Set<string>, b: Set<string>) {
+  if (a.size < 4 || b.size < 4) return false
+  let both = 0
+  a.forEach((w) => { if (b.has(w)) both++ })
+  return both / (a.size + b.size - both) >= 0.9
+}
+
 export interface Item extends Result {
   key: string
+  alts: string[] // other addresses of the same thing that were merged in
   sources: string[] // every provider that returned it
   score: number
   match: Match
@@ -89,22 +112,29 @@ export interface Status { id: string; state: State | 'running'; count: number; m
 
 export function merge(lists: { id: string; results: Result[] }[], p: SearchParams, mergeDuplicates = true): Item[] {
   const map = new Map<string, Item>()
+  const byHost = new Map<string, { words: Set<string>; it: Item }[]>()
   const out: Item[] = []
   for (const { id, results } of lists) {
     results.forEach((r, i) => {
       if (!r.url || excluded(r, p)) return
       const key = mergeDuplicates ? canonicalUrl(r.url) : id + '|' + r.url
+      const doc = mergeDuplicates ? docKey(r.url) : null
       const rrf = 1 / (60 + i)
-      const have = map.get(key)
+      const words = titleWords(r.title), host = hostOf(r)
+      let have = map.get(key) || (doc ? map.get(doc) : undefined)
+      if (!have && mergeDuplicates && host) have = byHost.get(host)?.find((c) => !c.it.sources.includes(id) && sameTitle(c.words, words))?.it
       if (have) {
+        if (have.url !== r.url && !have.alts.includes(r.url) && canonicalUrl(have.url) !== key) have.alts.push(r.url)
+        map.set(key, have); if (doc) map.set(doc, have)
         if (!have.sources.includes(id)) { have.sources.push(id); have.score += rrf }
         if (r.snippet.length > have.snippet.length) have.snippet = r.snippet
         have.date = have.date || r.date
         have.thumbnail = have.thumbnail || r.thumbnail
         return
       }
-      const it: Item = { ...r, key, sources: [id], score: rrf, match: matchLevel(r, p) }
-      map.set(key, it); out.push(it)
+      const it: Item = { ...r, key, alts: [], sources: [id], score: rrf, match: matchLevel(r, p) }
+      map.set(key, it); if (doc) map.set(doc, it); out.push(it)
+      if (mergeDuplicates && host) { const l = byHost.get(host) || []; l.push({ words, it }); byHost.set(host, l) }
     })
   }
   const bonus: Record<Match, number> = { exact: 0.02, all: 0.01, some: 0, none: -0.005 }

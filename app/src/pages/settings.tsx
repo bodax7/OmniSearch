@@ -44,7 +44,7 @@ export function Settings() {
         <p className="text-sm text-muted">{t('analytics_off')}</p>
       </section>
       <Account />
-      <p className="text-xs text-muted text-center mt-6">{t('version')} 0.3.0</p>
+      <p className="text-xs text-muted text-center mt-6">{t('version')} 0.4.0</p>
     </Layout>
   )
 }

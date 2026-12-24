@@ -3,6 +3,7 @@ import { useApp, useAct } from '../context'
 import { countryList, countryName, languageList, languageName } from '../lib/geo'
 import type { DateRange, Folder, MatchMode, SavedSearch, SearchParams } from '../lib/types'
 import type { Key } from '../i18n'
+import { paramsKey } from '../lib/snapshots'
 
 const NAV: { name: string; key: Key; icon: string; main?: boolean }[] = [
   { name: 'home', key: 'nav_home', icon: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', main: true },
@@ -89,6 +90,48 @@ export function Confirm({ text, onYes, children }: { text: string; onYes: () => 
   )
 }
 
+const MODES: [MatchMode, Key][] = [['approx', 'mode_approx'], ['exact', 'mode_exact'], ['all', 'mode_all'], ['any', 'mode_any']]
+const DATES: [DateRange, Key][] = [['any', 'date_any'], ['day', 'date_day'], ['week', 'date_week'], ['month', 'date_month'], ['year', 'date_year']]
+type SetP = (patch: Partial<SearchParams>) => void
+export function ModePicker({ p, set }: { p: SearchParams; set: SetP }) {
+  const { t } = useApp()
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('mode')}>
+      {MODES.map(([m, k]) => (
+        <button type="button" key={m} role="radio" aria-checked={p.mode === m} onClick={() => set({ mode: m })}
+          className={`chip min-h-[36px] ${p.mode === m ? 'bg-brand text-white border-brand' : 'bg-card'}`}>{t(k)}</button>
+      ))}
+    </div>
+  )
+}
+/** Country, language, date and words to leave out. Used in the search box and when editing a saved search. */
+export function FiltersEditor({ p, set, idp = 'f' }: { p: SearchParams; set: SetP; idp?: string }) {
+  const { t, prefs } = useApp()
+  const [ex, setEx] = useState(p.exclude.join('، '))
+  useEffect(() => setEx(p.exclude.join('، ')), [p.exclude])
+  return (
+    <div className="card grid gap-3 sm:grid-cols-3">
+      <label><span className="label">{t('country')}</span>
+        <select id={idp + '-country'} className="input" value={p.countries[0] || ''} onChange={(e) => set({ countries: e.target.value ? [e.target.value] : [] })}>
+          <option value="">{t('any_country')}</option>
+          {countryList(prefs.lang).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+        </select></label>
+      <label><span className="label">{t('language')}</span>
+        <select id={idp + '-lang'} className="input" value={p.languages[0] || ''} onChange={(e) => set({ languages: e.target.value ? [e.target.value] : [] })}>
+          <option value="">{t('any_language')}</option>
+          {languageList(prefs.lang).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+        </select></label>
+      <label><span className="label">{t('date')}</span>
+        <select id={idp + '-date'} className="input" value={p.date} onChange={(e) => set({ date: e.target.value as DateRange })}>
+          {DATES.map(([d, k]) => <option key={d} value={d}>{t(k)}</option>)}
+        </select></label>
+      <label className="sm:col-span-3"><span className="label">{t('exclude_words')}</span>
+        <input id={idp + '-exclude'} className="input" value={ex} placeholder={t('exclude_hint')} onChange={(e) => setEx(e.target.value)}
+          onBlur={() => set({ exclude: ex.split(/[,،]/).map((x) => x.trim()).filter(Boolean) })} /></label>
+    </div>
+  )
+}
+
 /** The search box and its filters. Every option here is part of the saved search parameters. */
 export function SearchForm({ initial, big }: { initial: SearchParams; big?: boolean }) {
   const { t, prefs, runSearch } = useApp()
@@ -97,10 +140,13 @@ export function SearchForm({ initial, big }: { initial: SearchParams; big?: bool
   const [open, setOpen] = useState(false)
   useEffect(() => setP(initial), [initial])
   const set = (patch: Partial<SearchParams>) => setP((cur) => ({ ...cur, ...patch }))
-  const modes: [MatchMode, Key][] = [['approx', 'mode_approx'], ['exact', 'mode_exact'], ['all', 'mode_all'], ['any', 'mode_any']]
-  const dates: [DateRange, Key][] = [['any', 'date_any'], ['day', 'date_day'], ['week', 'date_week'], ['month', 'date_month'], ['year', 'date_year']]
   return (
-    <form role="search" onSubmit={(e) => { e.preventDefault(); runSearch({ ...p, q: p.q.trim() }, incognito) }} className="space-y-3">
+    <form role="search" onSubmit={(e) => {
+      e.preventDefault()
+      const exEl = (e.currentTarget.querySelector('#f-exclude') as HTMLInputElement | null)
+      const exclude = exEl ? exEl.value.split(/[,،]/).map((x) => x.trim()).filter(Boolean) : p.exclude
+      runSearch({ ...p, q: p.q.trim(), exclude }, incognito)
+    }} className="space-y-3">
       <div className={`flex items-center gap-2 bg-card border border-line rounded-2xl px-3 ${big ? 'min-h-[60px] shadow-sm' : 'min-h-[52px]'} focus-within:border-brand`}>
         <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3" className="w-5 h-5 text-muted shrink-0" />
         <input id="q" value={p.q} onChange={(e) => set({ q: e.target.value })} placeholder={t('search_placeholder')} autoComplete="off" enterKeyHint="search"
@@ -108,31 +154,11 @@ export function SearchForm({ initial, big }: { initial: SearchParams; big?: bool
         {p.q && <button type="button" className="text-muted px-2" onClick={() => set({ q: '' })} aria-label={t('clear')}>✕</button>}
         <button className="btn !min-h-[40px]" disabled={!p.q.trim()}>{t('search')}</button>
       </div>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('mode')}>
-        {modes.map(([m, k]) => (
-          <button type="button" key={m} role="radio" aria-checked={p.mode === m} onClick={() => set({ mode: m })}
-            className={`chip min-h-[36px] ${p.mode === m ? 'bg-brand text-white border-brand' : 'bg-card'}`}>{t(k)}</button>
-        ))}
+      <div className="flex flex-wrap gap-2">
+        <ModePicker p={p} set={set} />
         <button type="button" className="chip min-h-[36px] bg-card ms-auto" aria-expanded={open} onClick={() => setOpen(!open)}>⚙︎ {t('country')} · {t('language')} · {t('date')}</button>
       </div>
-      {open && (
-        <div className="card grid gap-3 sm:grid-cols-3">
-          <label><span className="label">{t('country')}</span>
-            <select id="f-country" className="input" value={p.countries[0] || ''} onChange={(e) => set({ countries: e.target.value ? [e.target.value] : [] })}>
-              <option value="">{t('any_country')}</option>
-              {countryList(prefs.lang).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
-            </select></label>
-          <label><span className="label">{t('language')}</span>
-            <select id="f-lang" className="input" value={p.languages[0] || ''} onChange={(e) => set({ languages: e.target.value ? [e.target.value] : [] })}>
-              <option value="">{t('any_language')}</option>
-              {languageList(prefs.lang).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
-            </select></label>
-          <label><span className="label">{t('date')}</span>
-            <select id="f-date" className="input" value={p.date} onChange={(e) => set({ date: e.target.value as DateRange })}>
-              {dates.map(([d, k]) => <option key={d} value={d}>{t(k)}</option>)}
-            </select></label>
-        </div>
-      )}
+      {open && <FiltersEditor p={p} set={set} />}
       <label className="flex items-center gap-2 text-sm text-muted">
         <input id="f-private" type="checkbox" className="w-5 h-5 accent-[rgb(var(--brand))]" checked={incognito} onChange={(e) => setIncognito(e.target.checked)} />
         {t('incognito')}{incognito && <span className="text-xs">— {t('incognito_hint')}</span>}
@@ -146,7 +172,8 @@ export function ParamsLine({ p }: { p: SearchParams }) {
   const modeKey: Record<MatchMode, Key> = { approx: 'mode_approx', exact: 'mode_exact', all: 'mode_all', any: 'mode_any' }
   const dateKey: Record<DateRange, Key> = { any: 'date_any', day: 'date_day', week: 'date_week', month: 'date_month', year: 'date_year' }
   const bits = [t(modeKey[p.mode]), p.countries.length ? p.countries.map((c) => countryName(c, prefs.lang)).join('، ') : t('any_country'),
-    p.languages.length ? p.languages.map((c) => languageName(c, prefs.lang)).join('، ') : t('any_language'), t(dateKey[p.date])]
+    p.languages.length ? p.languages.map((c) => languageName(c, prefs.lang)).join('، ') : t('any_language'), t(dateKey[p.date]),
+    ...(p.exclude?.length ? [t('without') + ' ' + p.exclude.join('، ')] : [])]
   return <span className="text-xs text-muted">{bits.join(' · ')}</span>
 }
 
@@ -161,23 +188,30 @@ export function SaveDialog({ open, onClose, params, editing }: { open: boolean; 
   const [fav, setFav] = useState(false)
   const [folders, setFolders] = useState<Folder[]>([])
   const [newFolder, setNewFolder] = useState('')
+  const [ps, setPs] = useState<SearchParams>(params)
+  const [same, setSame] = useState<SavedSearch | null>(null)
   useEffect(() => {
     if (!open) return
     setName(editing?.name ?? params.q); setDesc(editing?.description ?? ''); setTags((editing?.tags ?? []).join('، '))
-    setFolder(editing?.folder_id ?? ''); setFav(editing?.favorite ?? false); setNewFolder('')
+    setFolder(editing?.folder_id ?? ''); setFav(editing?.favorite ?? false); setNewFolder(''); setPs(editing?.params ?? params)
     store.listFolders().then(setFolders).catch(() => setFolders([]))
+    // Duplicate detection: the same search may already be saved under another name.
+    store.listSaved().then((all) => setSame(all.find((x) => x.id !== editing?.id && paramsKey(x.params) === paramsKey(editing?.params ?? params)) || null)).catch(() => setSame(null))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing, store])
   const submit = () => act(async () => {
     let folder_id = folder || null
     if (newFolder.trim()) folder_id = (await store.addFolder(newFolder.trim())).id
-    const row = { name: name.trim() || params.q, description: desc.trim(), tags: tags.split(/[,،]/).map((x) => x.trim()).filter(Boolean), folder_id, favorite: fav, params: editing?.params ?? params }
+    const exEl = document.getElementById('e-exclude') as HTMLInputElement | null
+    const finalParams = { ...ps, q: ps.q.trim() || params.q, ...(exEl ? { exclude: exEl.value.split(/[,،]/).map((x) => x.trim()).filter(Boolean) } : {}) }
+    const row = { name: name.trim() || finalParams.q, description: desc.trim(), tags: tags.split(/[,،]/).map((x) => x.trim()).filter(Boolean), folder_id, favorite: fav, params: finalParams }
     if (editing) await store.updateSaved(editing.id, row); else await store.saveSearch(row)
     bump(); onClose()
   }, t('saved_ok'))
   return (
     <Modal open={open} onClose={onClose} title={editing ? t('edit') : t('save_search')}>
       <div className="space-y-3">
+        {same && <p className="text-sm text-warn" id="s-same">{t('already_saved')} «{same.name}»</p>}
         <label className="block"><span className="label">{t('name')}</span><input id="s-name" className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="block"><span className="label">{t('description')}</span><input id="s-desc" className="input" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
         <label className="block"><span className="label">{t('tags')}</span><input id="s-tags" className="input" value={tags} onChange={(e) => setTags(e.target.value)} /></label>
@@ -188,6 +222,11 @@ export function SaveDialog({ open, onClose, params, editing }: { open: boolean; 
             </select></label>
           <label><span className="label">{t('new_folder')}</span><input id="s-newfolder" className="input" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} /></label>
         </div>
+        {editing && <details className="space-y-2" id="s-filters"><summary className="cursor-pointer font-medium">{t('edit_filters')}</summary>
+          <label className="block"><span className="label">{t('search')}</span><input id="e-q" className="input" value={ps.q} onChange={(e) => setPs({ ...ps, q: e.target.value })} /></label>
+          <ModePicker p={ps} set={(x) => setPs((c) => ({ ...c, ...x }))} />
+          <FiltersEditor p={ps} set={(x) => setPs((c) => ({ ...c, ...x }))} idp="e" />
+        </details>}
         <label className="flex items-center gap-2"><input id="s-fav" type="checkbox" className="w-5 h-5" checked={fav} onChange={(e) => setFav(e.target.checked)} />{t('favorite')}</label>
         <div className="flex gap-2 pt-2"><button className="btn flex-1" onClick={submit}>{t('save')}</button><button className="btn-ghost flex-1" onClick={onClose}>{t('cancel')}</button></div>
       </div>
